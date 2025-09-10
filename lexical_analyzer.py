@@ -295,19 +295,19 @@ class LexicalAnalyzer:
                     self._emit_token(TokenType.STRING, lexeme, lexeme)
                     return True
                 
-                elif char == '\\' and self.i + 1 < len(self.codigo):
-                    # Escape sequence
-                    self._advance()
-                    self._advance()
+                elif char == '\\':
+                    # Escape sequence - pula o caractere seguinte
+                    self._advance()  # consome a barra
+                    if self.i < len(self.codigo):
+                        self._advance()  # consome o caractere escapado
                 elif char == '\n':
-                    # String não terminada - erro
                     lexeme = self.codigo[start_pos:self.i]
                     self._emit_token(TokenType.ERRO, lexeme, "String não terminada")
                     return True
                 else:
                     self._advance()
             
-            # String não terminada - erro
+            # String não terminada - erro (fim do arquivo)
             lexeme = self.codigo[start_pos:self.i]
             self._emit_token(TokenType.ERRO, lexeme, "String não terminada")
             return True
@@ -478,7 +478,7 @@ class LexicalAnalyzer:
         print("="*80)
 
     # Impressão da tabela de símbolos em formato de tabela
-    def print_symbol_table(self, sort_by_name: bool = True):
+    def print_symbol_table(self,):
         print("\n" + "="*50)
         print("TABELA DE SÍMBOLOS")
         print("="*50)
@@ -486,8 +486,6 @@ class LexicalAnalyzer:
         print("-"*50)
         
         items = list(self.symbols.items())
-        if sort_by_name:
-            items.sort(key=lambda x: x[0])  # ordena alfabeticamente
         
         for name, idx in items:
             count = self.symbol_counts[name]
