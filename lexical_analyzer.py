@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Analisador Léxico Manual para Linguagem C-like
+Baseado no exemplo.py mas com funcionalidades completas
+"""
+
+from dataclasses import dataclass
+from enum import Enum, auto
+from typing import List, Dict, Optional
+
+
+# =========================
+# TIPOS DE TOKEN (granular)
+# =========================
+class TokenType(Enum):
+    # Categorias gerais
+    ID = auto()           # identificadores (variáveis, funções) -> id1, id2, etc.
+    KEYWORD = auto()      # palavras reservadas (int, if, while, etc.)
+    NUM = auto()          # números inteiros
+    FLOAT = auto()        # números decimais
+    CHAR = auto()         # caracteres literais
+    STRING = auto()       # strings literais
+    EOF = auto()          # fim de arquivo
+    ERRO = auto()         # Erro
+    
+    # Operadores de 2 caracteres
+    EQ = auto()           # ==
+    NE = auto()           # !=
+    LE = auto()           # <=
+    GE = auto()           # >=
+    AND = auto()          # &&
+    OR = auto()           # ||
+    INC = auto()          # ++
+    DEC = auto()          # --
+    PLUS_ASSIGN = auto()  # +=
+    MINUS_ASSIGN = auto() # -=
+    MULT_ASSIGN = auto()  # *=
+    DIV_ASSIGN = auto()   # /=
+    MOD_ASSIGN = auto()   # %=
+    ARROW = auto()        # ->
+    ELLIPSIS = auto()     # ...
+    
+    # Operadores de 1 caractere
+    ASSIGN = auto()       # =
+    PLUS = auto()         # +
+    MINUS = auto()        # -
+    MULT = auto()         # *
+    SLASH = auto()        # /
+    MOD = auto()          # %
+    LT = auto()           # <
+    GT = auto()           # >
+    NOT = auto()          # !
+    
+    # Delimitadores
+    SEMI = auto()         # ;
+    COMMA = auto()        # ,
+    DOT = auto()          # .
+    LPAREN = auto()       # (
+    RPAREN = auto()       # )
+    LBRACE = auto()       # {
+    RBRACE = auto()       # }
+    LBRACKET = auto()     # [
+    RBRACKET = auto()     # ]
+    
+    # Diretivas de pré-processador
+    PP_DIRECTIVE = auto() # #include, #define, etc.
+
+
+# Estrutura de um token
+@dataclass
+class Token:
+    tipo: TokenType       # tipo (enum acima)
+    lexema: str           # representação textual do token
+    atributo: Optional[str] = None  # atributo adicional (nome original para IDs, valor para literais)
+    linha: int = 0        # número da linha
+    coluna: int = 0       # número da coluna
+
+
+# =========================
+# CONFIGURAÇÃO DA LINGUAGEM
+# =========================
+KEYWORDS = {
+    'int', 'float', 'char', 'double', 'void',
+    'if', 'else', 'while', 'for', 'do', 'switch', 'case', 'default', 
+    'break', 'continue', 'return', 'struct', 'union', 'enum', 'typedef',
+    'static', 'extern', 'const', 'volatile', 'sizeof'
+}
+
+# Operadores compostos (2 chars)
+OPERATORS_2 = {
+    "==": TokenType.EQ,
+    "!=": TokenType.NE,
+    "<=": TokenType.LE,
+    ">=": TokenType.GE,
+    "&&": TokenType.AND,
+    "||": TokenType.OR,
+    "++": TokenType.INC,
+    "--": TokenType.DEC,
+    "+=": TokenType.PLUS_ASSIGN,
+    "-=": TokenType.MINUS_ASSIGN,
+    "*=": TokenType.MULT_ASSIGN,
+    "/=": TokenType.DIV_ASSIGN,
+    "%=": TokenType.MOD_ASSIGN,
+    "->": TokenType.ARROW,
+}
+
+# Operadores simples (1 char)
+OPERATORS_1 = {
+    "=": TokenType.ASSIGN,
+    "+": TokenType.PLUS,
+    "-": TokenType.MINUS,
+    "*": TokenType.MULT,
+    "/": TokenType.SLASH,
+    "%": TokenType.MOD,
+    "<": TokenType.LT,
+    ">": TokenType.GT,
+    "!": TokenType.NOT,
+}
+
+# Delimitadores (pontuação)
+DELIMS = {
+    ";": TokenType.SEMI,
+    ",": TokenType.COMMA,
+    ".": TokenType.DOT,
+    "(": TokenType.LPAREN,
+    ")": TokenType.RPAREN,
+    "{": TokenType.LBRACE,
+    "}": TokenType.RBRACE,
+    "[": TokenType.LBRACKET,
+    "]": TokenType.RBRACKET,
+}
+
+
+# =========================
+# SCANNER MANUAL
+# =========================
+class LexicalAnalyzer:
+    def __init__(self, codigo: str = ""):
+        self.codigo = codigo
+        self.i = 0                     # índice atual no código
+        self.linha = 1                 # linha atual
+        self.coluna = 1                # coluna atual
+        self.tokens: List[Token] = []  # lista de tokens encontrados
+        self.symbols: Dict[str, int] = {}  # tabela de símbolos {nome: índice}
+        self.symbol_counts: Dict[str, int] = {}  # contagem de ocorrências {nome: quantidade}
+        self._next_sym_id = 1          # próximo id para identificadores (id1, id2...)
+
+    def analyze(self, codigo: str) -> tuple[List[Token], Dict[str, int]]:
+        """
+        Analisa o código-fonte e retorna lista de tokens e tabela de símbolos
+        
+        Args:
+            codigo: Código-fonte a ser analisado
+            
+        Returns:
+            Tupla contendo (lista_de_tokens, tabela_de_simbolos_com_contagem)
+        """
+        self.codigo = codigo
+        self.i = 0
+        self.linha = 1
+        self.coluna = 1
+        self.tokens = []
+        self.symbols.clear()
+        self.symbol_counts.clear()
+        self._next_sym_id = 1
+        
+        self.scan_all()
+        return self.tokens, self.symbol_counts
+
+    # Olhar caractere atual sem consumir
+    def _peek(self) -> str:
+        return self.codigo[self.i] if self.i < len(self.codigo) else "\0"
+
+    # Olhar dois caracteres (para operadores de 2 chars)
+    def _peek2(self) -> str:
+        if self.i + 1 < len(self.codigo):
+            return self.codigo[self.i] + self.codigo[self.i + 1]
+        return "\0\0"
+
+    # Olhar três caracteres (para ellipsis)
+    def _peek3(self) -> str:
+        if self.i + 2 < len(self.codigo):
+            return self.codigo[self.i] + self.codigo[self.i + 1] + self.codigo[self.i + 2]
+        return "\0\0\0"
+
+    # Avança e retorna caractere atual
+    def _advance(self) -> str:
+        ch = self._peek()
+        self.i += 1
+        if ch == '\n':
+            self.linha += 1
+            self.coluna = 1
+        else:
+            self.coluna += 1
+        return ch
+
+    # Regra: identificador começa com letra ou underscore
+    @staticmethod
+    def _is_ident_start(ch: str) -> bool:
+        return ch.isalpha() or ch == "_"
+
+    # Regra: dentro do identificador pode ter letras, dígitos ou underscore
+    @staticmethod
+    def _is_ident_part(ch: str) -> bool:
+        return ch.isalnum() or ch == "_"
+
+    # Emite um identificador (gera idN e atualiza tabela de símbolos)
+    def _emit_id(self, name: str):
+        if name not in self.symbols:
+            self.symbols[name] = self._next_sym_id
+            self.symbol_counts[name] = 0
+            self._next_sym_id += 1
+        
+        # Incrementa contagem de ocorrências
+        self.symbol_counts[name] += 1
+        
+        sym_id = self.symbols[name]
+        self.tokens.append(Token(TokenType.ID, f"id{sym_id}", name, self.linha, self.coluna))
+
+    # Emite um token com posição
+    def _emit_token(self, tipo: TokenType, lexema: str, atributo: Optional[str] = None):
+        self.tokens.append(Token(tipo, lexema, atributo, self.linha, self.coluna))
+
+    # Pula espaços em branco
+    def _skip_whitespace(self):
+        while self.i < len(self.codigo) and self.codigo[self.i].isspace():
+            self._advance()
+
+    # Trata comentários
+    def _handle_comments(self) -> bool:
+        if self._peek() == '/' and self.i + 1 < len(self.codigo):
+            next_ch = self.codigo[self.i + 1]
+            
+            # Comentário de linha //
+            if next_ch == '/':
+                self._advance()  # consome primeiro /
+                self._advance()  # consome segundo /
+                # Pula até o fim da linha
+                while self.i < len(self.codigo) and self.codigo[self.i] != '\n':
+                    self._advance()
+                return True
+            
+            # Comentário de bloco /*
+            elif next_ch == '*':
+                self._advance()  # consome /
+                self._advance()  # consome *
+                # Procura pelo fechamento */
+                while self.i + 1 < len(self.codigo):
+                    if self.codigo[self.i] == '*' and self.codigo[self.i + 1] == '/':
+                        self._advance()  # consome *
+                        self._advance()  # consome /
+                        return True
+                    self._advance()
+                # Comentário não fechado - erro
+                self._emit_token(TokenType.ERRO, "/*", "Comentário não fechado")
+                return True
+        
+        return False
+
+    # Trata diretivas de pré-processador
+    def _handle_preprocessor(self) -> bool:
+        if self._peek() == '#':
+            start_pos = self.i
+            start_linha = self.linha
+            start_coluna = self.coluna
+            
+            # Lê até o fim da linha
+            while self.i < len(self.codigo) and self.codigo[self.i] != '\n':
+                self._advance()
+            
+            lexeme = self.codigo[start_pos:self.i]
+            # Usa a posição inicial para linha e coluna corretas
+            self.tokens.append(Token(TokenType.PP_DIRECTIVE, lexeme, None, start_linha, start_coluna))
+            return True
+        
+        return False
+
+    # Trata strings literais
+    def _handle_string(self) -> bool:
+        if self._peek() == '"':
+            start_pos = self.i
+            start_linha = self.linha
+            start_coluna = self.coluna
+            
+            self._advance()  # consome aspas inicial
+            
+            # Lê até encontrar aspas de fechamento
+            while self.i < len(self.codigo):
+                char = self.codigo[self.i]
+                
+                if char == '"':
+                    self._advance()  # consome aspas final
+                    lexeme = self.codigo[start_pos:self.i]
+                    self._emit_token(TokenType.STRING, lexeme, lexeme)
+                    return True
+                
+                elif char == '\\' and self.i + 1 < len(self.codigo):
+                    # Escape sequence
+                    self._advance()
+                    self._advance()
+                elif char == '\n':
+                    # String não terminada - erro
+                    lexeme = self.codigo[start_pos:self.i]
+                    self._emit_token(TokenType.ERRO, lexeme, "String não terminada")
+                    return True
+                else:
+                    self._advance()
+            
+            # String não terminada - erro
+            lexeme = self.codigo[start_pos:self.i]
+            self._emit_token(TokenType.ERRO, lexeme, "String não terminada")
+            return True
+        
+        return False
+
+    # Trata caracteres literais
+    def _handle_char(self) -> bool:
+        if self._peek() == "'":
+            start_pos = self.i
+            start_linha = self.linha
+            start_coluna = self.coluna
+            
+            self._advance()  # consome aspas inicial
+            
+            if self.i >= len(self.codigo):
+                lexeme = self.codigo[start_pos:self.i]
+                self._emit_token(TokenType.ERRO, lexeme, "Caractere não terminado")
+                return True
+            
+            char = self.codigo[self.i]
+            
+            if char == '\\' and self.i + 1 < len(self.codigo):
+                # Escape sequence
+                self._advance()
+                self._advance()
+            else:
+                self._advance()
+            
+            # Verifica se há aspas de fechamento
+            if self.i < len(self.codigo) and self.codigo[self.i] == "'":
+                self._advance()  # consome aspas final
+                lexeme = self.codigo[start_pos:self.i]
+                self._emit_token(TokenType.CHAR, lexeme, lexeme)
+                return True
+            
+            # Caractere não terminado - erro
+            lexeme = self.codigo[start_pos:self.i]
+            self._emit_token(TokenType.ERRO, lexeme, "Caractere não terminado")
+            return True
+        
+        return False
+
+    # Trata números (inteiros e floats)
+    def _handle_number(self) -> bool:
+        if self._peek().isdigit():
+            start_pos = self.i
+            lexeme = self._advance()
+            
+            # Lê dígitos
+            while self._peek().isdigit():
+                lexeme += self._advance()
+            
+            # Verifica se é float
+            if self._peek() == '.':
+                lexeme += self._advance()
+                
+                # Lê dígitos após o ponto
+                while self._peek().isdigit():
+                    lexeme += self._advance()
+                
+                self._emit_token(TokenType.FLOAT, lexeme, lexeme)
+                return True
+            
+            # Se após número vier letra/_ → erro único (ex: "8a")
+            if self._is_ident_part(self._peek()):
+                while self._is_ident_part(self._peek()):
+                    lexeme += self._advance()
+                self._emit_token(TokenType.ERRO, lexeme, "Número seguido de letras")
+                return True
+            else:
+                self._emit_token(TokenType.NUM, lexeme, lexeme)
+                return True
+        
+        return False
+
+    # Função principal: percorre todo o código e gera lista de tokens
+    def scan_all(self) -> List[Token]:
+        while self.i < len(self.codigo):
+            ch = self._peek()
+
+            # Ignora espaços em branco
+            if ch.isspace():
+                self._skip_whitespace()
+                continue
+
+            # Comentários
+            if self._handle_comments():
+                continue
+
+            # Diretivas de pré-processador
+            if self._handle_preprocessor():
+                continue
+
+            # Strings
+            if self._handle_string():
+                continue
+
+            # Caracteres
+            if self._handle_char():
+                continue
+
+            # Números
+            if self._handle_number():
+                continue
+
+            # Identificadores e palavras-chave
+            if self._is_ident_start(ch):
+                lex = self._advance()
+                while self._is_ident_part(self._peek()):
+                    lex += self._advance()
+                if lex in KEYWORDS:
+                    self._emit_token(TokenType.KEYWORD, lex, lex)
+                else:
+                    self._emit_id(lex)
+                continue
+
+            # Operadores (checa primeiro os de 3 chars)
+            three = self._peek3()
+            if three == "...":
+                self._emit_token(TokenType.ELLIPSIS, three)
+                self.i += 3
+                self.coluna += 3
+                continue
+
+            # Operadores de 2 chars
+            two = self._peek2()
+            if two in OPERATORS_2:
+                self._emit_token(OPERATORS_2[two], two)
+                self.i += 2
+                self.coluna += 2
+                continue
+
+            # Operadores de 1 char
+            if ch in OPERATORS_1:
+                self._emit_token(OPERATORS_1[ch], self._advance())
+                continue
+
+            # Delimitadores
+            if ch in DELIMS:
+                self._emit_token(DELIMS[ch], self._advance())
+                continue
+
+            # Qualquer outro caractere é erro
+            self._emit_token(TokenType.ERRO, self._advance(), f"Caractere não reconhecido")
+
+        # Fim de arquivo
+        self._emit_token(TokenType.EOF, "")
+        return self.tokens
+
+    # Impressão em formato de tabela da lista de tokens
+    def print_tokens(self):
+        print("\n" + "="*80)
+        print("LISTA DE TOKENS")
+        print("="*80)
+        print(f"{'LINHA':<6} {'COLUNA':<7} {'TIPO':<12} {'LEXEMA':<20} {'ATRIBUTO':<20}")
+        print("-"*80)
+        
+        for t in self.tokens:
+            linha = str(t.linha) if t.linha > 0 else ""
+            coluna = str(t.coluna) if t.coluna > 0 else ""
+            tipo = t.tipo.name
+            lexema = t.lexema[:18] + ".." if len(t.lexema) > 20 else t.lexema
+            atributo = str(t.atributo)[:18] + ".." if t.atributo and len(str(t.atributo)) > 20 else (str(t.atributo) if t.atributo else "")
+            
+            print(f"{linha:<6} {coluna:<7} {tipo:<12} {lexema:<20} {atributo:<20}")
+        
+        print("="*80)
+
+    # Impressão da tabela de símbolos em formato de tabela
+    def print_symbol_table(self, sort_by_name: bool = True):
+        print("\n" + "="*50)
+        print("TABELA DE SÍMBOLOS")
+        print("="*50)
+        print(f"{'ID':<6} {'NOME':<15} {'OCORRÊNCIAS':<12}")
+        print("-"*50)
+        
+        items = list(self.symbols.items())
+        if sort_by_name:
+            items.sort(key=lambda x: x[0])  # ordena alfabeticamente
+        
+        for name, idx in items:
+            count = self.symbol_counts[name]
+            print(f"id{idx:<3}  {name:<15} {count:<12}")
+        
+        print("="*50)
+
+
+# =========================
+# EXEMPLO DE USO
+# =========================
+def main():
+    """Função principal para demonstração do analisador"""
+    
+    # Código de exemplo para teste
+    sample_code = '''
+#include <stdio.h>
+
+int main() {
+    int x = 10;
+    float y = 3.14;
+    char c = 'a';
+    char* str = "Hello World";
+    
+    if (x > 5) {
+        printf("x é maior que 5\\n");
+    } else {
+        printf("x é menor ou igual a 5\\n");
+    }
+    
+    while (x > 0) {
+        x--;
+        y += 1.0;
+    }
+    
+    return 0;
+}
+'''
+    
+    # Cria o analisador
+    analyzer = LexicalAnalyzer()
+    
+    # Analisa o código
+    tokens, symbol_table = analyzer.analyze(sample_code)
+    
+    # Exibe os resultados em formato de tabela
+    print("="*80)
+    print("ANÁLISE LÉXICA - RESULTADOS")
+    print("="*80)
+    
+    # Usa os métodos de impressão em tabela
+    analyzer.print_tokens()
+    analyzer.print_symbol_table()
+    
+    # Resumo estatístico
+    print("\n" + "="*50)
+    print("RESUMO ESTATÍSTICO")
+    print("="*50)
+    print(f"Total de tokens: {len(tokens)}")
+    print(f"Total de identificadores únicos: {len(symbol_table)}")
+    print(f"Palavras-chave encontradas: {sum(1 for t in tokens if t.tipo == TokenType.KEYWORD)}")
+    print(f"Literais encontrados: {sum(1 for t in tokens if t.tipo in [TokenType.NUM, TokenType.FLOAT, TokenType.CHAR, TokenType.STRING])}")
+    print(f"Operadores encontrados: {sum(1 for t in tokens if t.tipo.name in ['PLUS', 'MINUS', 'STAR', 'SLASH', 'ASSIGN', 'EQ', 'NE', 'LT', 'GT', 'AND', 'OR', 'NOT'])}")
+    print("="*50)
+
+
+if __name__ == "__main__":
+    main()
