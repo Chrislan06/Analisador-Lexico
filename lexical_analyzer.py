@@ -295,7 +295,7 @@ class LexicalAnalyzer:
                     self.tokens.append(Token(TokenType.STRING, lexeme, None, start_linha, start_coluna))
                     return True
                 
-                elif char == r'\n':
+                elif char == '\\' and self.i + 1 < len(self.codigo):
                     # Escape sequence - pula o caractere seguinte
                     self._advance()  # consome a barra
                     if self.i < len(self.codigo):
