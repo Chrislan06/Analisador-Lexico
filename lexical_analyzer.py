@@ -330,11 +330,14 @@ class LexicalAnalyzer:
             
             char = self.codigo[self.i]
             
+            # Verifica se é uma sequência de escape
             if char == '\\' and self.i + 1 < len(self.codigo):
-                # Escape sequence
-                self._advance()
-                self._advance()
+                # Escape sequence - consome a barra e o caractere escapado
+                self._advance()  # consome a barra
+                if self.i < len(self.codigo):
+                    self._advance()  # consome o caractere escapado
             else:
+                # Caractere normal - consome apenas um caractere
                 self._advance()
             
             # Verifica se há aspas de fechamento
@@ -342,6 +345,21 @@ class LexicalAnalyzer:
                 self._advance()  # consome aspas final
                 lexeme = self.codigo[start_pos:self.i]
                 self.tokens.append(Token(TokenType.CHAR, lexeme, None, start_linha, start_coluna))
+                return True
+            
+            # Verifica se há mais caracteres antes da aspa de fechamento (erro)
+            if self.i < len(self.codigo) and self.codigo[self.i] != "'":
+                # Há mais caracteres - isso é um erro
+                # Consome todos os caracteres até encontrar a aspa de fechamento ou fim do arquivo
+                while self.i < len(self.codigo) and self.codigo[self.i] != "'":
+                    self._advance()
+                
+                # Se encontrou a aspa de fechamento, consome ela também
+                if self.i < len(self.codigo) and self.codigo[self.i] == "'":
+                    self._advance()
+                
+                lexeme = self.codigo[start_pos:self.i]
+                self.tokens.append(Token(TokenType.ERRO, lexeme, "Caractere inválido", start_linha, start_coluna))
                 return True
             
             # Caractere não terminado - erro
@@ -491,7 +509,7 @@ class LexicalAnalyzer:
             coluna = str(t.coluna) if t.coluna > 0 else ""
             tipo = t.tipo.name
             lexema = t.lexema[:18] + ".." if len(t.lexema) > 20 else t.lexema
-            atributo = str(t.atributo)[:18] + ".." if t.atributo and len(str(t.atributo)) > 20 else (str(t.atributo) if t.atributo else "")
+            atributo = str(t.atributo) if t.atributo else ""
             
             print(f"{linha:<6} {coluna:<7} {tipo:<15} {lexema:<20} {atributo:<20}")
         
