@@ -170,19 +170,19 @@ class LexicalAnalyzer:
 
     # Olhar caractere atual sem consumir
     def _peek(self) -> str:
-        return self.codigo[self.i] if self.i < len(self.codigo) else "\0"
+        return self.codigo[self.i] if self.i < len(self.codigo) else ""
 
     # Olhar dois caracteres (para operadores de 2 chars)
     def _peek2(self) -> str:
         if self.i + 1 < len(self.codigo):
             return self.codigo[self.i] + self.codigo[self.i + 1]
-        return "\0\0"
+        return ""
 
     # Olhar três caracteres (para ellipsis)
     def _peek3(self) -> str:
         if self.i + 2 < len(self.codigo):
             return self.codigo[self.i] + self.codigo[self.i + 1] + self.codigo[self.i + 2]
-        return "\0\0\0"
+        return ""
 
     # Avança e retorna caractere atual
     def _advance(self) -> str:
@@ -380,8 +380,7 @@ class LexicalAnalyzer:
             while self._peek().isdigit():
                 lexeme += self._advance()
             
-            # Verifica se é float
-            
+            # Não permite digitos com vírgula
             if self._peek() == ',':
                 lexeme += self._advance()
                 while self._peek().isdigit():
@@ -389,6 +388,7 @@ class LexicalAnalyzer:
                 self.tokens.append(Token(TokenType.ERRO, lexeme, "Número seguido de vírgula", start_linha, start_coluna))
                 return True
             
+            # Verifica se é float
             if self._peek() == '.':
                 lexeme += self._advance()
                 
@@ -396,7 +396,7 @@ class LexicalAnalyzer:
                 while self._peek().isdigit():
                     lexeme += self._advance()
                 
-                self.tokens.append(Token(TokenType.FLOAT, lexeme, None, start_linha, start_coluna))
+                self.tokens.append(Token(TokenType.FLOAT, lexeme, lexeme, start_linha, start_coluna))
                 return True
             
             # Se após número vier letra/_ → erro único (ex: "8a")
@@ -406,7 +406,7 @@ class LexicalAnalyzer:
                 self.tokens.append(Token(TokenType.ERRO, lexeme, "Número seguido de letras", start_linha, start_coluna))
                 return True
             else:
-                self.tokens.append(Token(TokenType.INT, lexeme, None, start_linha, start_coluna))
+                self.tokens.append(Token(TokenType.INT, lexeme, lexeme, start_linha, start_coluna))
                 return True
         
         return False
