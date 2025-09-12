@@ -10,7 +10,7 @@ from typing import List, Dict, Optional
 
 
 # =========================
-# TIPOS DE TOKEN (granular)
+# TIPOS DE TOKEN 
 # =========================
 class TokenType(Enum):
     # Categorias gerais
